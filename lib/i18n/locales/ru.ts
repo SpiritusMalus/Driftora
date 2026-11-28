@@ -1155,7 +1155,10 @@ export const ru = {
     batchProgress: 'Фото {{index}} из {{total}}',
     batchSkip: 'Пропустить фото',
     save: 'Сохранить',
-    saving: 'Сохраняю…',
+    saving: 'Сохраняем…',
+    weightNext: 'Далее',
+    weightDone: 'Готово',
+    weightInput: 'Вес в граммах, {{name}}',
     saveFailed: 'Не сохранилось — попробуйте ещё раз.',
     clear: 'Начать заново',
     // Переключатель дня на экране ввода: «вчера забыл записать ужин» пишется

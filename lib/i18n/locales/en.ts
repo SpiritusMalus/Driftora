@@ -1111,6 +1111,9 @@ export const en = {
     // Multi-select photos: each dish its own entry, reviewed one at a time.
     batchProgress: 'Photo {{index}} of {{total}}',
     batchSkip: 'Skip photo',
+    weightNext: 'Next',
+    weightDone: 'Done',
+    weightInput: 'Weight in grams, {{name}}',
     saveFailed: 'Didn’t save — please try again.',
     save: 'Save',
     saving: 'Saving…',

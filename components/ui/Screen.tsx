@@ -15,6 +15,25 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/lib/theme/theme';
 
+export function scrollFocusedInputAboveKeyboard(
+  scrollRef: RefObject<ScrollView | null>,
+  topInset: number,
+  input = TextInput.State.currentlyFocusedInput(),
+) {
+  const scroll = scrollRef.current;
+  if (!scroll || !input || !Keyboard.isVisible()) return;
+
+  scroll.getNativeScrollRef()?.measureInWindow((_x, top) => {
+    if (scrollRef.current !== scroll || !Keyboard.isVisible() || TextInput.State.currentlyFocusedInput() !== input) {
+      return;
+    }
+    // The responder measures the field within the content against a screen
+    // coordinate. Android's window measurement excludes the top system inset.
+    const screenTop = Platform.OS === 'android' ? top + topInset : top;
+    scroll.getScrollResponder().scrollResponderScrollNativeHandleToKeyboard(input, screenTop + 48, true);
+  });
+}
+
 /// Android's answer to the keyboard. `softwareKeyboardLayoutMode: 'resize'`
 /// used to make the OS shrink the window, but edge-to-edge (always on since
 /// Expo SDK 54, enforced by Android 15) draws the window FULL height behind
@@ -35,23 +54,7 @@ export function useAndroidKeyboardSpace(scrollRef: RefObject<ScrollView | null>)
     if (Platform.OS === 'ios') return;
     const show = Keyboard.addListener('keyboardDidShow', (e) => {
       setSpace(e.endCoordinates.height);
-      const input = TextInput.State.currentlyFocusedInput();
-      const scroll = scrollRef.current;
-      if (input != null && scroll != null) {
-        scroll.getNativeScrollRef()?.measureInWindow((_x, top) => {
-          if (
-            scrollRef.current !== scroll ||
-            !Keyboard.isVisible() ||
-            TextInput.State.currentlyFocusedInput() !== input
-          ) {
-            return;
-          }
-          // The responder compares a content-relative field with a screen-relative
-          // keyboard. Android window measurement also excludes the top system inset.
-          // Leave room for the card to reflow when the typed weight is confirmed.
-          scroll.getScrollResponder().scrollResponderScrollNativeHandleToKeyboard(input, top + topInset + 48, true);
-        });
-      }
+      scrollFocusedInputAboveKeyboard(scrollRef, topInset);
     });
     const hide = Keyboard.addListener('keyboardDidHide', () => setSpace(0));
     return () => {
@@ -68,14 +71,17 @@ export function Screen({
   children,
   contentStyle,
   keyboardDismissMode,
+  ref,
 }: {
   children: ReactNode;
   contentStyle?: StyleProp<ViewStyle>;
   keyboardDismissMode?: ScrollViewProps['keyboardDismissMode'];
+  ref?: RefObject<ScrollView | null>;
 }) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
-  const scrollRef = useRef<ScrollView>(null);
+  const ownRef = useRef<ScrollView>(null);
+  const scrollRef = ref ?? ownRef;
   const keyboardSpace = useAndroidKeyboardSpace(scrollRef);
   return (
     <ScrollView

@@ -13,6 +13,9 @@ jest.mock('react-native', () => ({
   useWindowDimensions: () => ({ width: 400, height: 800, fontScale: 1 }),
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
+jest.mock('expo-haptics', () => ({
+  impactAsync: (style: string) => mockImpact(style), ImpactFeedbackStyle: { Light: 'light' },
+}));
 jest.mock('expo-router', () => ({ useLocalSearchParams: () => ({}), useRouter: () => ({}) }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/lib/i18n', () => ({ currentLocale: () => 'ru' }));
@@ -92,6 +95,7 @@ const mockParse = jest.fn<() => Promise<MealDraft>>();
 const mockParseAudio = jest.fn<() => Promise<MealDraft>>();
 const mockCapturePhoto = jest.fn<() => Promise<{ status: 'ok'; photos: PhotoInput[] } | { status: 'cancelled' }>>();
 const mockParsePhoto = jest.fn<(photo: PhotoInput) => Promise<MealDraft>>();
+const mockImpact = jest.fn(async (_style: string) => {});
 const mockSaveEntry = jest.fn<(db: unknown, opts: Record<string, unknown>) => Promise<number>>();
 let mockDatabase: object | null = null;
 const mockLoadChoices = jest.fn<() => Promise<Map<string, never>>>();
@@ -177,6 +181,27 @@ describe('photo drafts retain only their own selected photo', () => {
     await saveCurrent();
     expect(mockSaveEntry).toHaveBeenCalledTimes(1);
     expect(mockSaveEntry.mock.calls[0][1].photoBase64).toBe(photoA.localThumbnailBase64);
+  });
+
+  it('accepts one save while the write is pending and gives feedback only after success', async () => {
+    await pick([photoA]);
+    let finishSave!: (id: number) => void;
+    mockSaveEntry.mockReturnValueOnce(new Promise((resolve) => { finishSave = resolve; }));
+    const save = screen.root.findByProps({ label: 'food.save' }).props.onPress;
+    let writing!: Promise<void>;
+    await act(async () => {
+      writing = save();
+      void save();
+    });
+    expect(mockSaveEntry).toHaveBeenCalledTimes(1);
+    expect(screen.root.findByProps({ label: 'food.saving' }).props.busy).toBe(true);
+    expect(mockImpact).not.toHaveBeenCalled();
+    await act(async () => {
+      finishSave(1);
+      await writing;
+    });
+    expect(mockImpact).toHaveBeenCalledTimes(1);
+    expect(mockImpact).toHaveBeenCalledWith('light');
   });
 
   it('saves each batch meal with the matching photo, not the previous or prefetched photo', async () => {
