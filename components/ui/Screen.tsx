@@ -3,6 +3,7 @@ import {
   Keyboard,
   Platform,
   ScrollView,
+  type ScrollViewProps,
   type StyleProp,
   StyleSheet,
   TextInput,
@@ -66,9 +67,11 @@ export function useAndroidKeyboardSpace(scrollRef: RefObject<ScrollView | null>)
 export function Screen({
   children,
   contentStyle,
+  keyboardDismissMode,
 }: {
   children: ReactNode;
   contentStyle?: StyleProp<ViewStyle>;
+  keyboardDismissMode?: ScrollViewProps['keyboardDismissMode'];
 }) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
@@ -102,7 +105,7 @@ export function Screen({
       automaticallyAdjustKeyboardInsets
       // Dismissing by dragging is what people already expect; on Android
       // 'interactive' is not supported, so it gets the honest equivalent.
-      keyboardDismissMode={theme.isIOS ? 'interactive' : 'on-drag'}
+      keyboardDismissMode={keyboardDismissMode ?? (theme.isIOS ? 'interactive' : 'on-drag')}
     >
       {children}
     </ScrollView>

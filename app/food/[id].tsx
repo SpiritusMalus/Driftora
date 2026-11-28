@@ -1,5 +1,6 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { usePreventRemove } from '@react-navigation/native';
+import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -48,6 +49,7 @@ export default function FoodEntryScreen() {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const navigation = useNavigation();
   const db = useDatabase();
   const { id } = useLocalSearchParams<{ id: string }>();
   const entryId = Number(id);
@@ -55,6 +57,8 @@ export default function FoodEntryScreen() {
   const [entry, setEntry] = useState<FoodEntry | null>(null);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [draft, setDraft] = useState<MealDraft | null>(null);
+  const originalDraft = useRef<MealDraft | null>(null);
+  const leavingAfterWrite = useRef(false);
   const [rawText, setRawText] = useState('');
   // Meal-of-day chips: start from the stored pick; old rows without one show
   // the same keyword/clock guess the day list uses, so what's edited here
@@ -102,6 +106,8 @@ export default function FoodEntryScreen() {
       }
       const r = resolveRegion(settings.region);
       const d = draftFromStoredEntry(r, detail.items);
+      originalDraft.current = d;
+      leavingAfterWrite.current = false;
       setEntry(detail.entry);
       setPhotoUri(photo);
       setRawText(detail.entry.rawText);
@@ -121,6 +127,32 @@ export default function FoodEntryScreen() {
       active = false;
     };
   }, [db, entryId]);
+
+  const original = originalDraft.current;
+  const hasUnsavedChanges = Boolean(entry && draft && original && (
+    rawText.trim() !== entry.rawText.trim() ||
+    day !== localDayKey(entry.ts) ||
+    meal !== (entry.meal ?? mealTypeForEntry(entry.rawText, entry.ts)) ||
+    draft.items.length !== original.items.length ||
+    draft.items.some((item, index) => (
+      item.grams !== original.items[index].grams || item.per100 !== original.items[index].per100
+    ))
+  ));
+  usePreventRemove(hasUnsavedChanges, ({ data }) => {
+    if (leavingAfterWrite.current) {
+      navigation.dispatch(data.action);
+      return;
+    }
+    if (busy) return;
+    Alert.alert(t('settings.unsavedTitle'), undefined, [
+      { text: t('settings.unsavedStay'), style: 'cancel' },
+      {
+        text: t('settings.unsavedLeave'),
+        style: 'destructive',
+        onPress: () => navigation.dispatch(data.action),
+      },
+    ]);
+  });
 
   function onGrams(index: number, grams: number) {
     setDraft((prev) => (prev ? withItemGrams(prev, index, grams) : prev));
@@ -175,6 +207,7 @@ export default function FoodEntryScreen() {
         meal,
         ...(day && day !== origDay ? { ts: tsOnDay(entry.ts, day) } : {}),
       });
+      leavingAfterWrite.current = true;
       if (day && day !== origDay) router.dismissTo({ pathname: '/food', params: { day } });
       else router.back();
     } catch {
@@ -191,6 +224,7 @@ export default function FoodEntryScreen() {
     setSaveIssue(false);
     try {
       await repeatFoodEntry(db, entryId);
+      leavingAfterWrite.current = true;
       router.back();
     } catch {
       setBusy(false);
@@ -210,6 +244,7 @@ export default function FoodEntryScreen() {
           void (async () => {
             try {
               await deleteFoodEntry(db, entryId);
+              leavingAfterWrite.current = true;
               router.back();
             } catch {
               setBusy(false);
@@ -233,7 +268,7 @@ export default function FoodEntryScreen() {
 
   return (
     <View style={[styles.layout, { backgroundColor: theme.background }]}>
-      <Screen>
+      <Screen keyboardDismissMode="none">
         {photoUri ? <Image source={{ uri: photoUri }} accessibilityLabel={t('food.photoPreview')} style={styles.mealPhoto} resizeMode="cover" onError={() => setPhotoUri(null)} /> : null}
         <Text style={[styles.label, { color: theme.subtle }, theme.font.body]}>{t('food.entryLabel')}</Text>
         <TextField value={rawText} onChangeText={setRawText} placeholder={t('food.untitled')} style={styles.titleInput} />
