@@ -1,9 +1,9 @@
 import { formatInt } from '@/lib/core/format';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, type ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { RecentFoodList } from '@/components/food/RecentFoodList';
 import { FoodTodayWidget } from '@/components/home/FoodTodayWidget';
@@ -51,6 +51,7 @@ import { groupEntriesByMeal } from '@/lib/core/insights/mealType';
 import type { FoodEntry, FoodItem } from '@/lib/core/db/schema';
 import type { Sex } from '@/lib/core/insights/bodyMetrics';
 import { daysAgo, formatDayTitle, localDayKey, parseDayKey, tsOnDay } from '@/lib/i18n/formatDay';
+import { foodEntryHref, parseDiaryDay, parseFoodEntryId } from '@/lib/navigation/food';
 import { type Theme, useTheme } from '@/lib/theme/theme';
 
 /// The user's daily КБЖУ goal, shown only when it was DELIBERATELY set (the
@@ -86,11 +87,38 @@ export default function FoodDayScreen() {
   // screen already aimed at the day. Only the live budget card steps aside:
   // a past day's target can't be honestly reconstructed, so it shows the
   // day's eaten facts instead.
-  const { day: dayParam } = useLocalSearchParams<{ day?: string }>();
+  const { day: dayParam, focusEntry: focusParam } = useLocalSearchParams<{ day?: string; focusEntry?: string }>();
   const today = localDayKey(new Date());
-  const parsedDay = typeof dayParam === 'string' ? parseDayKey(dayParam) : null;
-  const day = parsedDay && dayParam === localDayKey(parsedDay) && dayParam <= today ? dayParam : today;
+  const day = parseDiaryDay(dayParam, today) ?? today;
   const isToday = day === today;
+  const scrollRef = useRef<ScrollView>(null);
+  const contentRef = useRef<View>(null);
+  const focusEntry = parseFoodEntryId(focusParam);
+  const focusKey = focusEntry == null ? null : `${day}:${focusEntry}`;
+  const pendingFocus = useRef(focusKey);
+
+  useLayoutEffect(() => {
+    // A different calendar day starts at its header. Returning from a detail
+    // leaves this native ScrollView and its position in the stack.
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [day]);
+  useLayoutEffect(() => {
+    pendingFocus.current = focusKey;
+  }, [focusKey]);
+
+  function revealEntry(row: View) {
+    const scroll = scrollRef.current;
+    const content = contentRef.current;
+    if (!focusKey || pendingFocus.current !== focusKey || !scroll || !content) return;
+    row.measureLayout(content, (_x, y) => {
+      if (pendingFocus.current !== focusKey || scrollRef.current !== scroll) return;
+      pendingFocus.current = null;
+      scroll.scrollTo({ y: Math.max(0, y - 12), animated: false });
+    });
+  }
+
+  const [loadedDay, setLoadedDay] = useState<string>();
+  const dayLoaded = loadedDay === day;
   const [hideCalories, setHideCalories] = useState(false);
   const [entries, setEntries] = useState<FoodEntry[] | null>(null);
   const [photoUris, setPhotoUris] = useState<Record<number, string>>({});
@@ -180,6 +208,7 @@ export default function FoodDayScreen() {
       setTotals(tot);
       setMicros(mic);
       setGoal(null);
+      setLoadedDay(day);
       return;
     }
     // Health is SYNCED here, not just read: this screen is where the budget
@@ -279,6 +308,7 @@ export default function FoodDayScreen() {
             }
           : null,
     );
+    setLoadedDay(day);
   }, [db, day]);
 
   useFocusEffect(
@@ -375,7 +405,7 @@ export default function FoodDayScreen() {
   }
 
   function renderDayProgress(detailsOnly = false) {
-    if (!isToday || goal == null || totals == null) return null;
+    if (!dayLoaded || !isToday || goal == null || totals == null) return null;
     return (
         <DayProgress
           detailsOnly={detailsOnly}
@@ -395,7 +425,7 @@ export default function FoodDayScreen() {
   }
 
   return (
-    <Screen>
+    <Screen ref={scrollRef}>
       <Stack.Screen options={{
         title: isToday ? t('food.todayTitle') : t('food.dayTitle', { day: formatDayTitle(day, t) }),
         headerRight: () => (
@@ -405,76 +435,83 @@ export default function FoodDayScreen() {
           ><Ionicons name="add" size={27} color={theme.primary} /></Pressable>
         ),
       }} />
-      {/* Which day this menu is about. Not today → the whole screen becomes
-          that day's: the list below, ✎/↻/✕ on its rows, and «Добавить» opens
-          the log screen already aimed at the day. */}
-      <DayNav value={day} onChange={(day) => router.setParams({ day })}
-        backDays={Math.max(DAY_NAV_BACK_DAYS, daysAgo(day))} style={styles.dayNav} />
-      {!isToday ? (
-        <Text style={[styles.dayHint, { color: theme.subtle }, theme.font.body]}>
-          {t('food.dayListHint')}
-        </Text>
-      ) : null}
-      {repeatAck ? (
-        <Text style={[styles.repeatAck, { color: theme.accent }, theme.font.bodyMedium]}>{repeatAck}</Text>
-      ) : null}
+      <View ref={contentRef} collapsable={false}>
+        {/* Which day this menu is about. Not today → the whole screen becomes
+            that day's: the list below, ✎/↻/✕ on its rows, and «Добавить» opens
+            the log screen already aimed at the day. */}
+        <DayNav value={day} onChange={(day) => router.setParams({ day, focusEntry: '' })}
+          backDays={Math.max(DAY_NAV_BACK_DAYS, daysAgo(day))} style={styles.dayNav} />
+        {!isToday ? (
+          <Text style={[styles.dayHint, { color: theme.subtle }, theme.font.body]}>
+            {t('food.dayListHint')}
+          </Text>
+        ) : null}
+        {repeatAck ? (
+          <Text style={[styles.repeatAck, { color: theme.accent }, theme.font.bodyMedium]}>{repeatAck}</Text>
+        ) : null}
 
-      {(!isToday || goal == null) && totals != null ? (
-        <FoodTodayWidget
-          kcal={totals.kcal} targetKcal={0} hideCalories={hideCalories}
-          showNoGoalMessage={isToday}
-          prot={totals.proteinG} targetProt={0}
-          fat={totals.fatG} targetFat={0} carb={totals.carbG} targetCarb={0}
-        />
-      ) : null}
-
-      {renderDayProgress()}
-
-      {db == null ? (
-        <Text style={[styles.hint, { color: theme.subtle }, theme.font.body]}>{t('food.dbUnavailable')}</Text>
-      ) : entries == null ? null : entries.length === 0 ? (
-        <Text style={[styles.hint, { color: theme.subtle }, theme.font.body]}>
-          {t(isToday ? 'food.emptyDay' : 'history.emptyDay')}
-        </Text>
-      ) : (
-        <>
-          <RecentFoodList
-            entries={entries} photoUris={photoUris} hideCalories={hideCalories}
-            expandedIds={openIds}
-            onOpenEntry={(entry) => {
-              if (entry.parseStatus === 'failed') void onRetryParse(entry.id);
-              else if (entry.parseStatus == null) onToggleRow(entry);
-            }}
-            onEdit={(entry) => router.push(`/food/${entry.id}`)}
-            onRepeat={(entry) => void onRepeat(entry.id)}
-            onDelete={(entry) => onDelete(entry.id)}
-            renderExpanded={(entry) => <EntryItems items={itemsByEntry.get(entry.id) ?? []} theme={theme} hideCalories={hideCalories} />}
+        {dayLoaded && (!isToday || goal == null) && totals != null ? (
+          <FoodTodayWidget
+            kcal={totals.kcal} targetKcal={0} hideCalories={hideCalories}
+            showNoGoalMessage={isToday}
+            prot={totals.proteinG} targetProt={0}
+            fat={totals.fatG} targetFat={0} carb={totals.carbG} targetCarb={0}
           />
-          <View style={styles.mealTotals}>
-            {groupEntriesByMeal(entries).map((group) => (
-              <View key={group.type} style={[styles.mealHead, { borderBottomColor: theme.separator }]}>
-                <View style={styles.mealHeadTop}>
-                  <Text style={[styles.mealName, { color: theme.text }, theme.font.bodySemiBold]}>{t(`food.meal.${group.type}`)}</Text>
-                  {!hideCalories ? <Text style={[styles.mealSum, { color: theme.subtle }, theme.font.body]}>{formatInt(Math.round(group.entries.reduce((sum, entry) => sum + entry.kcal, 0)))} {t('units.kcal')}</Text> : null}
+        ) : null}
+
+        {renderDayProgress()}
+
+        {db == null ? (
+          <Text style={[styles.hint, { color: theme.subtle }, theme.font.body]}>{t('food.dbUnavailable')}</Text>
+        ) : !dayLoaded || entries == null ? (
+          <ActivityIndicator color={theme.primary} style={styles.loading} />
+        ) : entries.length === 0 ? (
+          <Text style={[styles.hint, { color: theme.subtle }, theme.font.body]}>
+            {t(isToday ? 'food.emptyDay' : 'history.emptyDay')}
+          </Text>
+        ) : (
+          <>
+            <RecentFoodList
+              entries={entries} photoUris={photoUris} hideCalories={hideCalories}
+              expandedIds={openIds}
+              focusedEntryId={focusEntry ?? undefined}
+              onFocusedEntryLayout={revealEntry}
+              onOpenEntry={(entry) => {
+                if (entry.parseStatus === 'failed') void onRetryParse(entry.id);
+                else if (entry.parseStatus == null) onToggleRow(entry);
+              }}
+              onEdit={(entry) => router.push(foodEntryHref(entry.id, day))}
+              onRepeat={(entry) => void onRepeat(entry.id)}
+              onDelete={(entry) => onDelete(entry.id)}
+              renderExpanded={(entry) => <EntryItems items={itemsByEntry.get(entry.id) ?? []} theme={theme} hideCalories={hideCalories} />}
+            />
+            <View style={styles.mealTotals}>
+              {groupEntriesByMeal(entries).map((group) => (
+                <View key={group.type} style={[styles.mealHead, { borderBottomColor: theme.separator }]}>
+                  <View style={styles.mealHeadTop}>
+                    <Text style={[styles.mealName, { color: theme.text }, theme.font.bodySemiBold]}>{t(`food.meal.${group.type}`)}</Text>
+                    {!hideCalories ? <Text style={[styles.mealSum, { color: theme.subtle }, theme.font.body]}>{formatInt(Math.round(group.entries.reduce((sum, entry) => sum + entry.kcal, 0)))} {t('units.kcal')}</Text> : null}
+                  </View>
+                  <Text style={[styles.mealMacros, { color: theme.subtle }, theme.font.body]}>
+                    {t('macros.protShort')} {formatInt(Math.round(group.entries.reduce((sum, entry) => sum + entry.proteinG, 0)))} · {t('macros.fatShort')} {formatInt(Math.round(group.entries.reduce((sum, entry) => sum + entry.fatG, 0)))} · {t('macros.carbShort')} {formatInt(Math.round(group.entries.reduce((sum, entry) => sum + entry.carbG, 0)))} {t('units.g')}
+                  </Text>
                 </View>
-                <Text style={[styles.mealMacros, { color: theme.subtle }, theme.font.body]}>
-                  {t('macros.protShort')} {formatInt(Math.round(group.entries.reduce((sum, entry) => sum + entry.proteinG, 0)))} · {t('macros.fatShort')} {formatInt(Math.round(group.entries.reduce((sum, entry) => sum + entry.fatG, 0)))} · {t('macros.carbShort')} {formatInt(Math.round(group.entries.reduce((sum, entry) => sum + entry.carbG, 0)))} {t('units.g')}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </>
-      )}
-      {renderDayProgress(true)}
-      {db != null && entries != null && entries.length > 0 && micros != null ? (
-        <MicroDay
-          micros={micros}
-          sex={sex}
-          open={openMicros}
-          onToggle={() => setOpenMicros((v) => !v)}
-          theme={theme}
-        />
-      ) : null}
+              ))}
+            </View>
+          </>
+        )}
+        {renderDayProgress(true)}
+        {dayLoaded && db != null && entries != null && entries.length > 0 && micros != null ? (
+          <MicroDay
+            micros={micros}
+            sex={sex}
+            open={openMicros}
+            onToggle={() => setOpenMicros((v) => !v)}
+            onOpenEntry={(id) => router.push(foodEntryHref(id, day))}
+            theme={theme}
+          />
+        ) : null}
+      </View>
 
     </Screen>
   );
@@ -662,16 +699,17 @@ function MicroDay({
   sex,
   open,
   onToggle,
+  onOpenEntry,
   theme,
 }: {
   micros: MicroTotals;
   sex: '' | Sex;
   open: boolean;
   onToggle: () => void;
+  onOpenEntry: (id: number) => void;
   theme: Theme;
 }) {
   const { t } = useTranslation();
-  const router = useRouter();
   // Alongside each intake: the donor call-out — the one meal carrying most of an
   // anomalous sum (see [microDonor]). Null on normal days, so nothing extra renders.
   const measured = dailyMicroNorms(sex)
@@ -735,7 +773,7 @@ function MicroDay({
                             fixed at the source, not feared at the sum). */}
                         {donor != null ? (
                           <Pressable
-                            onPress={() => router.push(`/food/${donor.entryId}`)}
+                            onPress={() => onOpenEntry(donor.entryId)}
                             hitSlop={6}
                             accessibilityRole="button"
                           >
@@ -814,6 +852,7 @@ function Bar({
 }
 
 const styles = StyleSheet.create({
+  loading: { marginVertical: 24 },
   dayNav: { marginTop: 0, marginBottom: 14 },
   headerAdd: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   budgetDetails: { paddingBottom: 16 },

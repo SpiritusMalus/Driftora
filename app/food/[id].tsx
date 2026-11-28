@@ -31,6 +31,7 @@ import type { FoodEntry } from '@/lib/core/db/schema';
 import { ensureSettings } from '@/lib/core/db/settings';
 import { mealTypeForEntry, type MealType } from '@/lib/core/insights/mealType';
 import { daysAgo, localDayKey, tsOnDay } from '@/lib/i18n/formatDay';
+import { foodDiaryHref, parseDiaryDay, parseFoodEntryId } from '@/lib/navigation/food';
 import type { MealDraft, NutritionAlternative, Region } from '@/lib/core/services/foodParser';
 import { getFoodParser, resolveRegion } from '@/lib/core/services/foodParserProvider';
 import {
@@ -53,8 +54,8 @@ export default function FoodEntryScreen() {
   const router = useRouter();
   const navigation = useNavigation();
   const db = useDatabase();
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const entryId = Number(id);
+  const { id, day: sourceDay } = useLocalSearchParams<{ id?: string; day?: string }>();
+  const entryId = parseFoodEntryId(id);
 
   const [entry, setEntry] = useState<FoodEntry | null>(null);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
@@ -84,7 +85,7 @@ export default function FoodEntryScreen() {
   // The update/repeat write threw — without a visible line the tap looks
   // ignored and the user leaves sure the change landed.
   const [saveIssue, setSaveIssue] = useState(false);
-  const [missing, setMissing] = useState(false);
+  const [missingId, setMissingId] = useState<number>();
   // Bumped on every dish removal: ItemCard holds internal state (manual macro
   // strings, an open search panel) and the list is keyed by index, so without
   // a remount the removed dish's state would bleed into its successor.
@@ -93,20 +94,15 @@ export default function FoodEntryScreen() {
   useEffect(() => {
     let active = true;
     setPhotoUri(null);
+    setMissingId(undefined);
     void (async () => {
-      if (!db) return;
-      // A malformed deep link (`driftora://food/abc`) must land on the same
-      // honest «запись не найдена» as a missing row — not a forever-blank screen.
-      if (!Number.isFinite(entryId)) {
-        setMissing(true);
-        return;
-      }
+      if (!db || entryId == null) return;
       const [detail, settings, photo] = await Promise.all([
         getFoodEntry(db, entryId), ensureSettings(db), getFoodPhotoUri(db, entryId).catch(() => null),
       ]);
       if (!active) return;
       if (!detail) {
-        setMissing(true);
+        setMissingId(entryId);
         return;
       }
       const r = resolveRegion(settings.region);
@@ -210,8 +206,27 @@ export default function FoodEntryScreen() {
     setWriteAction(null);
   }
 
+  function openDiary(targetDay: string, focusEntry?: number) {
+    const state = navigation.getState();
+    const previous = state && state.routes[state.index - 1];
+    if (previous?.name === 'food/index') {
+      const params = previous.params;
+      const previousDay = parseDiaryDay(params && 'day' in params ? params.day : null) ?? localDayKey(new Date());
+      if (previousDay === targetDay && focusEntry == null) router.back();
+      else router.dismissTo(foodDiaryHref(targetDay, focusEntry));
+    } else {
+      router.replace(foodDiaryHref(targetDay, focusEntry));
+    }
+  }
+
+  function returnAfterWrite(targetDay: string) {
+    leavingAfterWrite.current = true;
+    if (router.canGoBack()) router.back();
+    else openDiary(targetDay);
+  }
+
   async function onUpdate() {
-    if (!db || !draft || !entry || !beginWrite('save')) return;
+    if (!db || !draft || !entry || entryId == null || !beginWrite('save')) return;
     try {
       // A changed day re-files the entry at the SAME clock time on the new day
       // (see [tsOnDay]) — an unchanged day never touches the stored ts.
@@ -224,9 +239,10 @@ export default function FoodEntryScreen() {
         ...(day && day !== origDay ? { ts: tsOnDay(entry.ts, day) } : {}),
       });
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
-      leavingAfterWrite.current = true;
-      if (day && day !== origDay) router.dismissTo({ pathname: '/food', params: { day } });
-      else router.back();
+      if (day && day !== origDay) {
+        leavingAfterWrite.current = true;
+        openDiary(day, entryId);
+      } else returnAfterWrite(origDay);
     } catch {
       endFailedWrite();
       setSaveIssue(true);
@@ -236,11 +252,10 @@ export default function FoodEntryScreen() {
   /// One tap: log this meal again as of NOW and return to the day list, where
   /// the fresh copy is visibly at the top — the numbers were confirmed once.
   async function onRepeat() {
-    if (!db || !beginWrite('repeat')) return;
+    if (!db || entryId == null || !beginWrite('repeat')) return;
     try {
       await repeatFoodEntry(db, entryId);
-      leavingAfterWrite.current = true;
-      router.back();
+      returnAfterWrite(localDayKey(new Date()));
     } catch {
       endFailedWrite();
       setSaveIssue(true);
@@ -255,12 +270,11 @@ export default function FoodEntryScreen() {
         text: t('food.delete'),
         style: 'destructive',
         onPress: () => {
-          if (!db || !beginWrite('delete')) return;
+          if (!db || !entry || entryId == null || !beginWrite('delete')) return;
           void (async () => {
             try {
               await deleteFoodEntry(db, entryId);
-              leavingAfterWrite.current = true;
-              router.back();
+              returnAfterWrite(localDayKey(entry.ts));
             } catch {
               endFailedWrite();
             }
@@ -270,14 +284,18 @@ export default function FoodEntryScreen() {
     ]);
   }
 
-  if (missing) {
+  if (entryId == null || missingId === entryId) {
     return (
       <Screen>
-        <Text style={[styles.hint, { color: theme.subtle }, theme.font.body]}>{t('food.entryGone')}</Text>
+        <View style={styles.missingEntry}>
+          <Text style={[styles.hint, { color: theme.subtle }, theme.font.body]}>{t('food.entryGone')}</Text>
+          <PrimaryButton label={t('food.openDiary')}
+            onPress={() => openDiary(parseDiaryDay(sourceDay) ?? localDayKey(new Date()))} />
+        </View>
       </Screen>
     );
   }
-  if (!draft) {
+  if (!draft || entry?.id !== entryId) {
     return <Screen>{null}</Screen>;
   }
 
@@ -396,6 +414,7 @@ export default function FoodEntryScreen() {
 }
 
 const styles = StyleSheet.create({
+  missingEntry: { gap: 16 },
   layout: { flex: 1 },
   saveFooter: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
   mealPhoto: { width: '100%', height: 190, borderRadius: 14, marginBottom: 18 },

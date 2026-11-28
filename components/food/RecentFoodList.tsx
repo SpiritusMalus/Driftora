@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
@@ -12,7 +12,7 @@ import { useTheme } from '@/lib/theme/theme';
 /** Real journal records, newest first. An absent user photo stays absent. */
 export function RecentFoodList({
   entries, photoUris = {}, hideCalories, onOpenEntry, expandedIds,
-  renderExpanded, onEdit, onRepeat, onDelete, compact = false,
+  renderExpanded, onEdit, onRepeat, onDelete, focusedEntryId, onFocusedEntryLayout, compact = false,
 }: {
   entries: readonly FoodEntry[] | null;
   photoUris?: Readonly<Record<number, string>>;
@@ -23,10 +23,13 @@ export function RecentFoodList({
   onEdit?: (entry: FoodEntry) => void;
   onRepeat?: (entry: FoodEntry) => void;
   onDelete?: (entry: FoodEntry) => void;
+  focusedEntryId?: number;
+  onFocusedEntryLayout?: (row: View) => void;
   compact?: boolean;
 }) {
   const { t } = useTranslation();
   const theme = useTheme();
+  const focusedRow = useRef<View>(null);
   const { fontScale } = useWindowDimensions();
   const largeType = fontScale > 1.5;
   const dense = compact && !largeType;
@@ -47,12 +50,20 @@ export function RecentFoodList({
         <View style={styles.list}>
           {ordered.map((entry) => {
             const parsing = entry.parseStatus != null;
+            const focused = entry.id === focusedEntryId;
             const canOpen = !expandedIds || entry.parseStatus !== 'pending';
             const open = !parsing && (expandedIds?.has(entry.id) ?? false);
             const meal = entry.meal ?? mealTypeForEntry(entry.rawText, entry.ts);
             const time = `${String(entry.ts.getHours()).padStart(2, '0')}:${String(entry.ts.getMinutes()).padStart(2, '0')}`;
             return (
-              <View key={entry.id} style={[styles.card, { backgroundColor: theme.surface }]}>
+              <View
+                key={entry.id}
+                ref={focused ? focusedRow : undefined}
+                onLayout={focused && onFocusedEntryLayout ? () => {
+                  if (focusedRow.current) onFocusedEntryLayout(focusedRow.current);
+                } : undefined}
+                style={[styles.card, { backgroundColor: focused ? theme.primarySoft : theme.surface }]}
+              >
                 <Pressable
                   accessibilityRole={canOpen ? 'button' : undefined}
                   accessibilityState={expandedIds && !parsing ? { expanded: open } : undefined}
