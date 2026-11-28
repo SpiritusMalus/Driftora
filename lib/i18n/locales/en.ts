@@ -1012,7 +1012,8 @@ export const en = {
     quotaLeft: 'AI recognitions left today: {{n}}.',
     quotaLeftTotal: 'Free AI recognitions left: {{n}} — they do not refill.',
     quotaSubscribe: 'Lift the cap — subscribe',
-    entryGone: 'This entry has already been deleted.',
+    entryGone: 'Entry not found.',
+    openDiary: 'Go to diary',
     prompt: {
       morning: 'What was breakfast?',
       midday: 'What was lunch?',

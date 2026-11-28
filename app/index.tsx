@@ -43,6 +43,7 @@ import { dayOfYear, pickVariant } from '@/lib/core/insights/variant';
 import { useAppActiveEffect } from '@/lib/core/services/appActive';
 import { runningParseEntryIds, subscribeBackgroundParses } from '@/lib/core/services/backgroundParses';
 import { pluralKey } from '@/lib/i18n/plural';
+import { foodDiaryHref, loggedFoodHref } from '@/lib/navigation/food';
 import { getHealthService } from '@/lib/core/services/healthProvider';
 import { getNotificationService } from '@/lib/core/services/notificationProvider';
 import { buildDailyReminders, rescheduleReminders } from '@/lib/core/services/reminders';
@@ -586,14 +587,14 @@ export default function HomeScreen() {
           targetFat={dayMacroTargets?.fat ?? 0}
           carb={totals.carbG}
           targetCarb={dayMacroTargets?.carb ?? 0}
-          onPress={() => router.push('/food')}
+          onPress={() => router.push(foodDiaryHref(dayKey()))}
         />
         <RecentFoodList
           compact
           entries={foodEntries}
           photoUris={foodPhotos}
           hideCalories={settings?.hideCalories ?? false}
-          onOpenEntry={(entry) => router.push(entry.parseStatus != null ? '/food' : `/food/${entry.id}`)}
+          onOpenEntry={(entry) => router.push(loggedFoodHref(entry))}
         />
         {!settings?.hideCalories && movementHint ? <Text style={[styles.movementHint, theme.font.body, { color: theme.subtle }]}>{movementHint}</Text> : null}
         <WeightWidget db={db} subtitle={weightSubtitle} onSaved={reload} />

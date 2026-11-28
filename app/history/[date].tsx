@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ListGroup, type RowSpec } from '@/components/ui/ListGroup';
 import { Screen } from '@/components/ui/Screen';
@@ -24,6 +24,7 @@ import { getWeightForDay } from '@/lib/core/db/weight';
 import { creditedWorkoutKcal, listWorkoutsForDay } from '@/lib/core/db/workouts';
 import { shortMealTitle } from '@/lib/core/insights/mealTitle';
 import { formatDayTitle, parseDayKey } from '@/lib/i18n/formatDay';
+import { foodDiaryHref, loggedFoodHref, parseDiaryDay } from '@/lib/navigation/food';
 import { formatWorkoutLine, formatWorkoutValue } from '@/lib/i18n/formatWorkout';
 import { useTheme } from '@/lib/theme/theme';
 import { typeScale } from '@/lib/theme/typography';
@@ -45,7 +46,8 @@ export default function HistoryDayScreen() {
   const router = useRouter();
   const db = useDatabase();
   const { date } = useLocalSearchParams<{ date?: string }>();
-  const dayDate = useMemo(() => typeof date === 'string' ? parseDayKey(date) : null, [date]);
+  const day = parseDiaryDay(date);
+  const dayDate = useMemo(() => day ? parseDayKey(day) : null, [day]);
 
   const [entries, setEntries] = useState<FoodEntry[]>([]);
   const [moods, setMoods] = useState<MoodRow[]>([]);
@@ -66,7 +68,7 @@ export default function HistoryDayScreen() {
         if (!db) return;
         // A malformed day key must land on the honest empty state, not an
         // eternally blank body (loaded would otherwise never flip).
-        if (!dayDate || typeof date !== 'string') {
+        if (!dayDate || !day) {
           setLoaded(true);
           return;
         }
@@ -76,9 +78,9 @@ export default function HistoryDayScreen() {
           listMoodsForDay(db, dayDate),
           // By the day KEY, not the Date: that's the column workouts are stored
           // and grouped by everywhere else (a device import keys on its start).
-          listWorkoutsForDay(db, date),
-          getWeightForDay(db, date),
-          getStepsRow(db, date),
+          listWorkoutsForDay(db, day),
+          getWeightForDay(db, day),
+          getStepsRow(db, day),
         ]);
         if (!active) return;
         setHideCalories(settings.hideCalories);
@@ -126,7 +128,7 @@ export default function HistoryDayScreen() {
       return () => {
         active = false;
       };
-    }, [db, date, dayDate]),
+    }, [db, day, dayDate]),
   );
 
   const totals = entries.reduce(
@@ -141,7 +143,9 @@ export default function HistoryDayScreen() {
 
   const foodRows: RowSpec[] = entries.map((e) => ({
     key: String(e.id),
-    title: e.rawText.trim().length > 0 ? shortMealTitle(e.rawText) : t('food.untitled'),
+    title: e.parseStatus != null
+      ? t(e.parseStatus === 'pending' ? 'food.bg.parsing' : 'food.bg.failed')
+      : e.rawText.trim().length > 0 ? shortMealTitle(e.rawText) : t('food.untitled'),
     subtitle: e.meal ? t(`food.meal.${e.meal}`) : formatTime(new Date(e.ts)),
     // Keep the kcal (or protein) value, but pair it with a chevron so the row
     // visibly invites a tap — ListGroup hides its own chevron once `right` is set.
@@ -155,7 +159,7 @@ export default function HistoryDayScreen() {
         <Ionicons name="chevron-forward" size={theme.isIOS ? 16 : 18} color={theme.tertiary} />
       </View>
     ),
-    onPress: () => router.push(`/food/${e.id}`),
+    onPress: () => router.push(loggedFoodHref(e)),
   }));
 
   // The session as it was logged, with its burn on the right — or, under
@@ -228,7 +232,7 @@ export default function HistoryDayScreen() {
   return (
     <Screen>
       <Stack.Screen
-        options={{ title: typeof date === 'string' ? formatDayTitle(date, t) : t('history.title') }}
+        options={{ title: day ? formatDayTitle(day, t) : t('history.title') }}
       />
       {db == null ? (
         <Text style={[styles.hint, { color: theme.subtle }, theme.font.body]}>
@@ -275,9 +279,18 @@ export default function HistoryDayScreen() {
               ) : null}
             </View>
           ) : null}
+          {day ? (
+            <View style={styles.foodHeading}>
+              {hasFood ? <SectionHeader>{t('history.foodSection')}</SectionHeader> : null}
+              <Pressable accessibilityRole="link" onPress={() => router.push(foodDiaryHref(day))}
+                style={({ pressed }) => [styles.diaryLink, { opacity: pressed ? 0.65 : 1 }]}>
+                <Text style={[theme.font.bodySemiBold, { color: theme.primary }]}>{t('food.openDiary')}</Text>
+                <Ionicons name="chevron-forward" size={16} color={theme.primary} />
+              </Pressable>
+            </View>
+          ) : null}
           {hasFood ? (
             <>
-              <SectionHeader>{t('history.foodSection')}</SectionHeader>
               <Text style={[styles.editHint, { color: theme.subtle }, theme.font.body]}>
                 {t('history.foodEditHint')}
               </Text>
@@ -325,6 +338,8 @@ function formatSteps(n: number): string {
 }
 
 const styles = StyleSheet.create({
+  foodHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' },
+  diaryLink: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 48 },
   hint: { fontSize: 13, textAlign: 'center', marginTop: 20 },
   // Day headline: kcal (or protein) big in coral, macros riding quietly under —
   // mirrors the «Вес»/«Шаги» heroes from the redesign wave.
