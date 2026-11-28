@@ -1,8 +1,8 @@
 import { currentLocale } from '@/lib/i18n';
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { type Ref, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { InputAccessoryView, Keyboard, Pressable, StyleSheet, Text, type TextInput, View } from 'react-native';
 
 import { Card } from '@/components/ui/Card';
 import { TextField } from '@/components/ui/TextField';
@@ -19,6 +19,8 @@ export function ItemCard({
   hideCalories,
   theme,
   onGrams,
+  weightInputRef,
+  onNextWeight,
   onManualMacros,
   onSelectAlternative,
   onSearch,
@@ -30,6 +32,8 @@ export function ItemCard({
   hideCalories: boolean;
   theme: Theme;
   onGrams: (grams: number) => void;
+  weightInputRef: Ref<TextInput>;
+  onNextWeight?: () => void;
   onManualMacros: (macros: ManualMacroInput) => void;
   onSelectAlternative: (altIndex: number) => void;
   onSearch: (query: string) => Promise<NutritionAlternative[]>;
@@ -41,6 +45,9 @@ export function ItemCard({
   onRemove?: () => void;
 }) {
   const { t } = useTranslation();
+  const weightAccessoryId = useId();
+  const weightAction = t(onNextWeight ? 'food.weightNext' : 'food.weightDone');
+  const onWeightSubmit = onNextWeight ?? Keyboard.dismiss;
   // The card title = what the user logged (or the DB name after an explicit
   // re-pick). The matched DB row, when it differs, is shown on the «Как в базе»
   // line below — not crammed into the title in parens (which read as «молоко
@@ -286,14 +293,30 @@ export function ItemCard({
           );
         })}
         <TextField
+          ref={weightInputRef}
           value={String(grams)}
+          accessibilityLabel={t('food.weightInput', { name: titleName })}
           onChangeText={(v) => onGrams(toNumber(v))}
           keyboardType="numeric"
+          returnKeyType={onNextWeight ? 'next' : 'done'}
+          returnKeyLabel={weightAction}
+          submitBehavior={onNextWeight ? 'submit' : 'blurAndSubmit'}
+          onSubmitEditing={onWeightSubmit}
+          inputAccessoryViewID={theme.isIOS ? weightAccessoryId : undefined}
           style={styles.gramsInput}
         />
         <Text style={[styles.gramsUnit, { color: theme.subtle }, theme.font.body]}>{t('units.g')}</Text>
       </View>
 
+      {theme.isIOS ? (
+        <InputAccessoryView nativeID={weightAccessoryId} backgroundColor={theme.surface}>
+          <View style={[styles.weightAccessory, { borderTopColor: theme.separator }]}>
+            <Pressable accessibilityRole="button" style={styles.weightAction} onPress={onWeightSubmit}>
+              <Text style={[theme.font.bodySemiBold, { color: theme.primary }]}>{weightAction}</Text>
+            </Pressable>
+          </View>
+        </InputAccessoryView>
+      ) : null}
       {replacementOpen ? (
         <ItemReplacementDialog
           name={titleName}
@@ -524,6 +547,8 @@ const styles = StyleSheet.create({
   kcalOnlyHint: { fontSize: 11, lineHeight: 15, flex: 1, paddingBottom: 12 },
   // «Изменить БЖУ» — the quiet link under the composition lines.
   editToggle: { fontSize: 13, marginTop: 4 },
+  weightAccessory: { alignItems: 'flex-end', borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 16 },
+  weightAction: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   gramsInput: { width: 64, paddingVertical: 8, fontSize: 14, textAlign: 'center' },
   gramsUnit: { fontSize: 12 },
   badge: { borderWidth: 1, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 },

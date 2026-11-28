@@ -7,28 +7,30 @@ export function PrimaryButton({
   label,
   onPress,
   disabled,
+  busy,
   style,
 }: {
   label: string;
   onPress: () => void;
   disabled?: boolean;
+  busy?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const theme = useTheme();
   const text = (
-    <Text style={[styles.label, { color: theme.onPrimary }, theme.font.bodySemiBold]}>{label}</Text>
+    <Text accessibilityLiveRegion={busy ? 'polite' : undefined} style={[styles.label, { color: theme.onPrimary }, theme.font.bodySemiBold]}>{label}</Text>
   );
 
   return (
     <Pressable
       onPress={onPress}
-      disabled={disabled}
+      disabled={disabled || busy}
       accessibilityRole="button"
-      accessibilityState={{ disabled: !!disabled }}
+      accessibilityState={{ disabled: !!(disabled || busy), busy }}
       style={({ pressed }) => [
         styles.wrap,
         { backgroundColor: theme.primary },
-        { opacity: disabled ? 0.4 : pressed ? 0.85 : 1 },
+        { opacity: busy ? 1 : disabled ? 0.4 : pressed ? 0.85 : 1 },
         style,
       ]}
     >

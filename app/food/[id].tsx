@@ -1,4 +1,5 @@
 import { usePreventRemove } from '@react-navigation/native';
+import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +7,7 @@ import { Alert, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ItemCard } from '@/components/food/ItemCard';
+import { useMealWeightFields } from '@/components/food/useMealWeightFields';
 import { MealFooterTotal } from '@/components/food/MealFooterTotal';
 import { MealChips } from '@/components/food/MealChips';
 import { ApproxBadge } from '@/components/food/nutrientViews';
@@ -75,7 +77,10 @@ export default function FoodEntryScreen() {
   // Honour the log screen's «скрыть калории» comfort here too, so a user who
   // hid them doesn't get them back the moment they open a saved entry to edit.
   const [hideCalories, setHideCalories] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [writeAction, setWriteAction] = useState<'save' | 'repeat' | 'delete' | null>(null);
+  const writeInFlight = useRef(false);
+  const busy = writeAction != null;
+  const { scrollRef, weightFieldProps } = useMealWeightFields();
   // The update/repeat write threw — without a visible line the tap looks
   // ignored and the user leaves sure the change landed.
   const [saveIssue, setSaveIssue] = useState(false);
@@ -138,12 +143,12 @@ export default function FoodEntryScreen() {
       item.grams !== original.items[index].grams || item.per100 !== original.items[index].per100
     ))
   ));
-  usePreventRemove(hasUnsavedChanges, ({ data }) => {
+  usePreventRemove(hasUnsavedChanges || busy, ({ data }) => {
     if (leavingAfterWrite.current) {
       navigation.dispatch(data.action);
       return;
     }
-    if (busy) return;
+    if (writeInFlight.current) return;
     Alert.alert(t('settings.unsavedTitle'), undefined, [
       { text: t('settings.unsavedStay'), style: 'cancel' },
       {
@@ -192,10 +197,21 @@ export default function FoodEntryScreen() {
     return getFoodParser(consentCurrent).searchFoods(query, region);
   }
 
-  async function onUpdate() {
-    if (!db || !draft || !entry) return;
-    setBusy(true);
+  function beginWrite(action: NonNullable<typeof writeAction>) {
+    if (writeInFlight.current) return false;
+    writeInFlight.current = true;
+    setWriteAction(action);
     setSaveIssue(false);
+    return true;
+  }
+
+  function endFailedWrite() {
+    writeInFlight.current = false;
+    setWriteAction(null);
+  }
+
+  async function onUpdate() {
+    if (!db || !draft || !entry || !beginWrite('save')) return;
     try {
       // A changed day re-files the entry at the SAME clock time on the new day
       // (see [tsOnDay]) — an unchanged day never touches the stored ts.
@@ -207,11 +223,12 @@ export default function FoodEntryScreen() {
         meal,
         ...(day && day !== origDay ? { ts: tsOnDay(entry.ts, day) } : {}),
       });
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
       leavingAfterWrite.current = true;
       if (day && day !== origDay) router.dismissTo({ pathname: '/food', params: { day } });
       else router.back();
     } catch {
-      setBusy(false);
+      endFailedWrite();
       setSaveIssue(true);
     }
   }
@@ -219,35 +236,33 @@ export default function FoodEntryScreen() {
   /// One tap: log this meal again as of NOW and return to the day list, where
   /// the fresh copy is visibly at the top — the numbers were confirmed once.
   async function onRepeat() {
-    if (!db) return;
-    setBusy(true);
-    setSaveIssue(false);
+    if (!db || !beginWrite('repeat')) return;
     try {
       await repeatFoodEntry(db, entryId);
       leavingAfterWrite.current = true;
       router.back();
     } catch {
-      setBusy(false);
+      endFailedWrite();
       setSaveIssue(true);
     }
   }
 
   function onDelete() {
+    if (writeInFlight.current) return;
     Alert.alert(t('food.deleteTitle'), t('food.deleteConfirm'), [
       { text: t('food.deleteCancel'), style: 'cancel' },
       {
         text: t('food.delete'),
         style: 'destructive',
         onPress: () => {
-          if (!db) return;
-          setBusy(true);
+          if (!db || !beginWrite('delete')) return;
           void (async () => {
             try {
               await deleteFoodEntry(db, entryId);
               leavingAfterWrite.current = true;
               router.back();
             } catch {
-              setBusy(false);
+              endFailedWrite();
             }
           })();
         },
@@ -268,7 +283,7 @@ export default function FoodEntryScreen() {
 
   return (
     <View style={[styles.layout, { backgroundColor: theme.background }]}>
-      <Screen keyboardDismissMode="none">
+      <Screen ref={scrollRef} keyboardDismissMode="none">
         {photoUri ? <Image source={{ uri: photoUri }} accessibilityLabel={t('food.photoPreview')} style={styles.mealPhoto} resizeMode="cover" onError={() => setPhotoUri(null)} /> : null}
         <Text style={[styles.label, { color: theme.subtle }, theme.font.body]}>{t('food.entryLabel')}</Text>
         <TextField value={rawText} onChangeText={setRawText} placeholder={t('food.untitled')} style={styles.titleInput} />
@@ -283,6 +298,7 @@ export default function FoodEntryScreen() {
                 item={item}
                 hideCalories={hideCalories}
                 theme={theme}
+                {...weightFieldProps(i, draft.items.length)}
                 onGrams={(g) => onGrams(i, g)}
                 onManualMacros={(m) => onManualMacros(i, m)}
                 onSelectAlternative={(altIndex) => onSelectAlternative(i, altIndex)}
@@ -363,7 +379,12 @@ export default function FoodEntryScreen() {
         paddingBottom: 12 + insets.bottom,
       }]}>
         <MealFooterTotal draft={draft} hideCalories={hideCalories} />
-        <PrimaryButton label={t('food.update')} onPress={onUpdate} disabled={busy} />
+        <PrimaryButton
+          label={t(writeAction === 'save' ? 'food.saving' : 'food.update')}
+          onPress={onUpdate}
+          disabled={busy}
+          busy={writeAction === 'save'}
+        />
         {saveIssue ? (
           <Text style={[styles.saveIssue, { color: theme.primary }, theme.font.bodyMedium]}>
             {t('food.saveFailed')}

@@ -1,4 +1,5 @@
 import { currentLocale } from '@/lib/i18n';
+import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Keyboard, Pressable, StyleSheet, Text, type TextInput, useWindowDimensions, View } from 'react-native';
@@ -8,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ConsentModal } from '@/components/consent/ConsentModal';
 import { ItemCard } from '@/components/food/ItemCard';
+import { useMealWeightFields } from '@/components/food/useMealWeightFields';
 import { MealFooterTotal } from '@/components/food/MealFooterTotal';
 import { MealChips } from '@/components/food/MealChips';
 import { DAY_NAV_BACK_DAYS, DayNav } from '@/components/ui/DayNav';
@@ -131,6 +133,8 @@ export default function FoodLogScreen() {
   }
   const [parsing, setParsing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const saveInFlight = useRef(false);
+  const { scrollRef, weightFieldProps } = useMealWeightFields();
   const [draft, setDraftState] = useState<MealDraft | null>(null);
   // Only the user's current capture, in memory until this draft is saved.
   // A batch advance replaces it; quick-pick, clear and a new voice meal drop it.
@@ -1196,7 +1200,11 @@ export default function FoodLogScreen() {
   })();
 
   async function onSave() {
-    if (!draft || !db || !canSaveMealDraft(draft) || saving || parsing || recording || listening) return;
+    if (!draft || !db || !canSaveMealDraft(draft) || saveInFlight.current || saving ||
+      reviewPhotoRef.current !== reviewPhoto || parsing || recording || listening) return;
+    // Lock synchronously. Two presses may reach this handler before React
+    // renders the disabled button.
+    saveInFlight.current = true;
     setSaving(true);
     setSaveIssue(false);
     try {
@@ -1212,71 +1220,75 @@ export default function FoodLogScreen() {
         photoBase64: reviewPhoto?.localThumbnailBase64,
         ...(day !== localDayKey(new Date()) ? { ts: tsOnDay(new Date(), day) } : {}),
       });
-      // Offer the dishes the user typed the numbers for to the SHARED base, so
-      // the next person who logs «шаурма» finds them instead of typing them
-      // again. Fire-and-forget on purpose: the meal is already saved, the send
-      // carries a food name and a per-100g and nothing else, and a failure is
-      // not the user's problem to see (contributeFood never rejects). Off unless
-      // BOTH the setting and a current AI consent say yes — without consent the
-      // app holds the offline parser, whose contribute is a no-op anyway.
-      if (communityShare && consentCurrent()) {
-        const parser = getFoodParser(true);
-        for (const food of contributableFoods(draft, region)) {
-          void parser.contributeFood(food, region);
-        }
-      }
-      // Warm, rotating acknowledgment of the *act* of logging (SDT relatedness)
-      // — never a score or a limit. Briefly shown, then we return to Home.
-      // A past-day save says WHICH day instead: the entry is about to be
-      // invisible on the today list, so the ack is the proof it landed where
-      // it was aimed (the workout card's «занесено в другой день» idiom).
-      setSavedAck(
-        day !== localDayKey(new Date())
-          ? t('food.savedOtherDay', { day: formatDayTitle(day, t) })
-          : pickVariant(
-              [
-                t('food.savedWarm1'),
-                t('food.savedWarm2'),
-                t('food.savedWarm3'),
-                t('food.savedWarm4'),
-              ],
-              saveSeedRef.current++,
-            ),
-      );
-      // Mid-batch (multi-photo): don't leave the screen — advance to the next
-      // shot's parse so every photo becomes its own entry in one sitting. Only
-      // the last one navigates out.
-      if (photoQueue.length > 0) {
-        const [next, ...rest] = photoQueue;
-        setPhotoQueue(rest);
-        // Sync the ref NOW: `next`'s prefetched parse may already be resolved,
-        // and its continuation (which prefetches the shot after) runs on a
-        // microtask — before the re-render that would re-sync the ref.
-        photoQueueRef.current = rest;
-        setSaving(false);
-        startPhoto(next);
-        return;
-      }
-      setBatchTotal(0);
-      // Land on the day's food list (not a bare back to Home) so the just-saved
-      // entry is visibly there and can be reopened/edited.
-      //
-      // `dismissTo`, NOT `replace` (device feedback 2026-08-19: «записал 3-4 еды
-      // — из главного меню выкидывает обратно в еду»). The day list is where the
-      // «+ Добавить» that opened this screen lives, so it is ALREADY on the
-      // stack: `replace` swapped the log screen for a SECOND «Еда» on top of the
-      // first, and every meal logged in one sitting stacked one more. Four meals
-      // → four back presses that each land on «Еда» again before Home appears.
-      // `dismissTo` pops back to the existing «Еда» when there is one, and
-      // replaces the current screen (exactly the old behavior) when there isn't
-      // — the Home mic/text FAB path, which never had a day list behind it.
-      exitTimerRef.current = setTimeout(() => router.dismissTo({ pathname: '/food', params: { day } }), 1100);
     } catch {
       // Never fail into silence: the write threw, so say so — otherwise the
       // user leaves sure the meal was logged.
+      saveInFlight.current = false;
       setSaving(false);
       setSaveIssue(true);
+      return;
     }
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined);
+    // Offer the dishes the user typed the numbers for to the SHARED base, so
+    // the next person who logs «шаурма» finds them instead of typing them
+    // again. Fire-and-forget on purpose: the meal is already saved, the send
+    // carries a food name and a per-100g and nothing else, and a failure is
+    // not the user's problem to see (contributeFood never rejects). Off unless
+    // BOTH the setting and a current AI consent say yes — without consent the
+    // app holds the offline parser, whose contribute is a no-op anyway.
+    if (communityShare && consentCurrent()) {
+      const parser = getFoodParser(true);
+      for (const food of contributableFoods(draft, region)) {
+        void parser.contributeFood(food, region);
+      }
+    }
+    // Warm, rotating acknowledgment of the *act* of logging (SDT relatedness)
+    // — never a score or a limit. Briefly shown, then we return to Home.
+    // A past-day save says WHICH day instead: the entry is about to be
+    // invisible on the today list, so the ack is the proof it landed where
+    // it was aimed (the workout card's «занесено в другой день» idiom).
+    setSavedAck(
+      day !== localDayKey(new Date())
+        ? t('food.savedOtherDay', { day: formatDayTitle(day, t) })
+        : pickVariant(
+            [
+              t('food.savedWarm1'),
+              t('food.savedWarm2'),
+              t('food.savedWarm3'),
+              t('food.savedWarm4'),
+            ],
+            saveSeedRef.current++,
+          ),
+    );
+    // Mid-batch (multi-photo): don't leave the screen — advance to the next
+    // shot's parse so every photo becomes its own entry in one sitting. Only
+    // the last one navigates out.
+    if (photoQueue.length > 0) {
+      const [next, ...rest] = photoQueue;
+      setPhotoQueue(rest);
+      // Sync the ref NOW: `next`'s prefetched parse may already be resolved,
+      // and its continuation (which prefetches the shot after) runs on a
+      // microtask — before the re-render that would re-sync the ref.
+      photoQueueRef.current = rest;
+      setSaving(false);
+      startPhoto(next);
+      saveInFlight.current = false;
+      return;
+    }
+    setBatchTotal(0);
+    // Land on the day's food list (not a bare back to Home) so the just-saved
+    // entry is visibly there and can be reopened/edited.
+    //
+    // `dismissTo`, NOT `replace` (device feedback 2026-08-19: «записал 3-4 еды
+    // — из главного меню выкидывает обратно в еду»). The day list is where the
+    // «+ Добавить» that opened this screen lives, so it is ALREADY on the
+    // stack: `replace` swapped the log screen for a SECOND «Еда» on top of the
+    // first, and every meal logged in one sitting stacked one more. Four meals
+    // → four back presses that each land on «Еда» again before Home appears.
+    // `dismissTo` pops back to the existing «Еда» when there is one, and
+    // replaces the current screen (exactly the old behavior) when there isn't
+    // — the Home mic/text FAB path, which never had a day list behind it.
+    exitTimerRef.current = setTimeout(() => router.dismissTo({ pathname: '/food', params: { day } }), 1100);
   }
 
   // Drop the current photo's draft WITHOUT saving and advance to the next in the
@@ -1471,7 +1483,7 @@ export default function FoodLogScreen() {
     // The wait overlay must cover the WHOLE viewport (scrim over the scroll
     // content), so the scrolling Screen gets a plain flex wrapper around it.
     <View style={styles.screenWrap}>
-    <Screen>
+    <Screen ref={scrollRef} keyboardDismissMode={draft?.items.length ? "none" : undefined}>
       {showPhotoRecovery ? photoPreview : null}
       {hideComposer ? null : (
       <>
@@ -1806,6 +1818,7 @@ export default function FoodLogScreen() {
               item={item}
               hideCalories={hideCalories}
               theme={theme}
+              {...weightFieldProps(i, draft.items.length)}
               onGrams={(g) => onItemGrams(i, g)}
               onManualMacros={(m) => onItemManualMacros(i, m)}
               onSelectAlternative={(altIndex) => onItemSelectAlternative(i, altIndex)}
@@ -1953,7 +1966,8 @@ export default function FoodLogScreen() {
             <PrimaryButton
               label={saving ? t('food.saving') : t('food.save')}
               onPress={onSave}
-              disabled={saving || parsing || recording || listening || db == null || draft == null || !canSaveMealDraft(draft)}
+              busy={saving}
+              disabled={parsing || recording || listening || db == null || draft == null || !canSaveMealDraft(draft)}
             />
           </>
         )}
