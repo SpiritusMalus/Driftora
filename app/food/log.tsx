@@ -136,7 +136,19 @@ export default function FoodLogScreen() {
   // A batch advance replaces it; quick-pick, clear and a new voice meal drop it.
   const [reviewPhoto, setReviewPhotoState] = useState<PhotoInput | null>(null);
   const reviewPhotoRef = useRef<PhotoInput | null>(null);
+  const photoAttempt = useRef<{ photo: PhotoInput } | null>(null);
+  const [photoRecovery, setPhotoRecoveryState] = useState<'cancelled' | 'retry' | null>(null);
+  const photoRecoveryRef = useRef<typeof photoRecovery>(null);
+  function setPhotoRecovery(value: typeof photoRecovery) {
+    photoRecoveryRef.current = value;
+    setPhotoRecoveryState(value);
+  }
   function setReviewPhoto(photo: PhotoInput | null) {
+    const previous = reviewPhotoRef.current;
+    if (previous?.uri !== photo?.uri) {
+      if (previous && !isAdopted(previous.uri)) deleteTempFile(previous.uri);
+      setPhotoRecovery(null);
+    }
     reviewPhotoRef.current = photo;
     setReviewPhotoState(photo);
   }
@@ -399,7 +411,7 @@ export default function FoodLogScreen() {
       // entries that finish on their own (hybrid confirm: unconfirmed until
       // opened). Only the consented online path adopts — the offline stub
       // can't parse a photo, so adopting it would just mint failed rows.
-      if (dbRef.current && consentRef.current && AI_CONFIGURED) {
+      if (dbRef.current && consentRef.current && AI_CONFIGURED && !photoRecoveryRef.current) {
         // The lookahead shot is registered as THE in-flight parse and still
         // sits in the queue — passing it in `queued` too would mint a second
         // pending row and re-bill the same photo.
@@ -411,6 +423,12 @@ export default function FoodLogScreen() {
           consent: consentRef.current,
         });
       }
+      const photo = reviewPhotoRef.current;
+      if (photo && !isAdopted(photo.uri)) {
+        clearInFlight(photo.uri);
+        deleteTempFile(photo.uri);
+      }
+      if (prefetchRef.current) clearInFlight(prefetchRef.current.uri);
       // Batch leftovers that never reached their parse are downscaled JPEGs in
       // cache — sweep whatever the service did NOT adopt (offline/consent-less
       // exits) so an abandoned batch doesn't accumulate files. Adoption marks
@@ -716,40 +734,56 @@ export default function FoodLogScreen() {
     prefetchRef.current = { uri: next.uri, promise };
   }
 
+  function cancelPhotoParse() {
+    const attempt = photoAttempt.current;
+    if (!attempt) return;
+    photoAttempt.current = null;
+    // Unregister synchronously: Back can unmount this screen before a render.
+    clearInFlight(attempt.photo.uri);
+    setPhotoRecovery('cancelled');
+    setParsing(false);
+  }
+
   async function runPhotoParse(photo: PhotoInput, consentNow: boolean) {
+    if (photoAttempt.current) return;
+    const attempt = { photo };
+    photoAttempt.current = attempt;
+    const isCurrent = () => mountedRef.current && photoAttempt.current === attempt &&
+      reviewPhotoRef.current?.uri === photo.uri && !isAdopted(photo.uri);
+    Keyboard.dismiss();
     setParsing(true);
+    setPhotoRecovery(null);
     setParseIssue(null);
-    // A batch advance may find its parse already running (or done): the
-    // lookahead above started it during the previous shot's review.
+    // The batch can already have started this shot. Register the same promise
+    // for a normal Back hand-off so the service won't upload it a second time.
     const pre = prefetchRef.current?.uri === photo.uri ? prefetchRef.current : null;
     if (pre) prefetchRef.current = null;
-    // The promise is captured BEFORE the await so that leaving the screen
-    // mid-parse can hand this exact in-flight request to the background
-    // service — adoption must not re-bill a parse that is seconds from landing.
     const parseP = pre?.promise ?? getFoodParser(consentNow).parsePhoto(photo, region);
     registerInFlight({ promise: parseP, photo });
     try {
       const parsed = await parseP;
-      // Screen died mid-parse and the service took over: it writes the entry
-      // itself — this (possibly unmounted) closure stands down.
-      if (isAdopted(photo.uri)) return;
+      if (!isCurrent()) return;
       const remembered = await applyMemory(parsed, true);
-      if (!mountedRef.current || reviewPhotoRef.current?.uri !== photo.uri) return;
+      if (!isCurrent()) return;
       acceptDraft(remembered, consentNow, 'photo');
-      // Pipeline the batch — but not off the offline/quota stub: every queued
-      // parse would fail the same way, burning a request to learn nothing.
-      if (!parsed.flags.offline_fallback) prefetchNext(consentNow, photo.uri);
+      if (parsed.flags.offline_fallback) {
+        if (consentNow && !parsed.flags.quota_exceeded && !parsed.flags.auth_error) setPhotoRecovery('retry');
+      } else {
+        prefetchNext(consentNow, photo.uri);
+      }
     } catch {
-      if (!isAdopted(photo.uri)) setParseIssue('failed');
+      if (isCurrent()) {
+        setParseIssue('failed');
+        if (consentNow) setPhotoRecovery('retry');
+      }
     } finally {
-      clearInFlight(photo.uri);
-      setParsing(false);
-      // The upload JPEG is only needed to reach the backend. The distinct small
-      // thumbnail stays in memory until save; clear the cache file on every path (success,
-      // failure, offline stub) so cache doesn't accumulate one file per photo.
-      // An ADOPTED photo is the exception: the service still needs the file
-      // for its retry affordance and cleans up after itself.
-      if (!isAdopted(photo.uri)) deleteTempFile(photo.uri);
+      if (photoAttempt.current === attempt) {
+        photoAttempt.current = null;
+        clearInFlight(photo.uri);
+        if (mountedRef.current) setParsing(false);
+      }
+      // The prepared file belongs to the current review, including retry.
+      // Replacing it or leaving without a hand-off releases it.
     }
   }
 
@@ -921,7 +955,13 @@ export default function FoodLogScreen() {
     // Library multi-select → each dish its own entry: parse the first now, queue
     // the rest; every save advances to the next (see onSave). Cleared only after
     // photos actually arrived, so cancelling the picker loses nothing.
+    if (!mountedRef.current) {
+      for (const photo of result.photos) deleteTempFile(photo.uri);
+      return;
+    }
+    discardPhotoQueue();
     const [first, ...rest] = result.photos;
+    photoQueueRef.current = rest;
     setPhotoQueue(rest);
     setBatchTotal(result.photos.length);
     startPhoto(first);
@@ -1088,15 +1128,16 @@ export default function FoodLogScreen() {
     setSource('text');
     setParseIssue(null);
     setMeal(null);
-    // Abandon any remaining batch — «очистить» means the whole capture is off.
-    // The queued shots never reach their parse's own cleanup, so sweep here.
-    // The lookahead parse (if any) is unregistered FIRST: an unmount right
-    // after must not adopt — and save — a shot the user just discarded.
+    discardPhotoQueue();
+  }
+
+  function discardPhotoQueue() {
     if (prefetchRef.current) {
       clearInFlight(prefetchRef.current.uri);
       prefetchRef.current = null;
     }
-    for (const p of photoQueue) deleteTempFile(p.uri);
+    for (const photo of photoQueueRef.current) deleteTempFile(photo.uri);
+    photoQueueRef.current = [];
     setPhotoQueue([]);
     setBatchTotal(0);
   }
@@ -1403,16 +1444,35 @@ export default function FoodLogScreen() {
   // сканера, ради него всё и затевалось.
   // Поле прячем, только пока набирать нечего: когда блюда уже собраны, это поле
   // — ИМЯ приёма, то есть часть результата сканирования, а не конкурент ему.
+  function describePhoto() {
+    setInputMode('text');
+    mealInput.current?.focus();
+  }
+
   const scanning = inputMode === 'barcode';
   const hideComposer = scanning && draft == null;
   const photoNeedsDescription = reviewPhoto != null && source === 'photo' && !parsing &&
-    (draft?.items.length === 0 || (draft == null && parseIssue != null));
+    (photoRecovery != null || draft?.items.length === 0 || (draft == null && parseIssue != null));
+  const photoPreviewUri = reviewPhoto?.localThumbnailBase64
+    ? `data:image/jpeg;base64,${reviewPhoto.localThumbnailBase64}`
+    : reviewPhoto?.uri;
+  const showPhotoRecovery = photoNeedsDescription && photoRecovery != null;
+  const photoPreview = photoPreviewUri ? (
+    <Image
+      source={{ uri: photoPreviewUri }}
+      accessibilityLabel={t('food.photoPreview')}
+      style={[styles.photoPreview, { backgroundColor: theme.card }]}
+      resizeMode={showPhotoRecovery ? 'contain' : 'cover'}
+    />
+  ) : null;
+  const parsingPhoto = parsing && photoAttempt.current != null;
 
   return (
     // The wait overlay must cover the WHOLE viewport (scrim over the scroll
     // content), so the scrolling Screen gets a plain flex wrapper around it.
     <View style={styles.screenWrap}>
     <Screen>
+      {showPhotoRecovery ? photoPreview : null}
       {hideComposer ? null : (
       <>
       {/* Приём пищи — ПЕРВЫЙ вопрос экрана (фидбек владельца 2026-08-23):
@@ -1699,14 +1759,9 @@ export default function FoodLogScreen() {
         </View>
       ) : null}
 
-      {reviewPhoto?.localThumbnailBase64 ? (
+      {!showPhotoRecovery && reviewPhoto?.localThumbnailBase64 ? (
         <View style={{ gap: 8 }}>
-          <Image
-            source={{ uri: `data:image/jpeg;base64,${reviewPhoto.localThumbnailBase64}` }}
-            accessibilityLabel={t('food.photoPreview')}
-            style={{ width: '100%', height: 190, borderRadius: 20, backgroundColor: theme.card }}
-            resizeMode="cover"
-          />
+          {photoPreview}
           <Text style={[styles.hint, { color: theme.subtle }, theme.font.body]}>{t('food.photoLocalNote')}</Text>
         </View>
       ) : null}
@@ -1715,7 +1770,7 @@ export default function FoodLogScreen() {
           plus a skip for a misfired shot. Shown for a parsed draft, an empty
           parse AND a failed parse (draft == null but parseIssue set) — a broken
           shot must not strand the rest of the batch out of reach. */}
-      {batchTotal > 1 && (draft != null || parseIssue != null) ? (
+      {batchTotal > 1 && (draft != null || parseIssue != null || showPhotoRecovery) ? (
         <View style={styles.batchBar}>
           <Text style={[styles.batchProgress, { color: theme.subtle }, theme.font.bodySemiBold]}>
             {t('food.batchProgress', { index: batchTotal - photoQueue.length, total: batchTotal })}
@@ -1734,7 +1789,7 @@ export default function FoodLogScreen() {
         // The «опишите и нажмите Разобрать» invitation is for the IDLE state
         // only — while a parse/recording/dictation runs it read as a second,
         // contradictory instruction (device feedback 2026-07-12).
-        parsing || recording || listening ? null : (
+        parsing || photoNeedsDescription || recording || listening ? null : (
           <Text style={[styles.hint, { color: theme.subtle }, theme.font.body]}>{t('food.empty')}</Text>
         )
       ) : draft.items.length === 0 ? (
@@ -1870,14 +1925,23 @@ export default function FoodLogScreen() {
       }]}>
         {photoNeedsDescription ? (
           <>
-            <Text style={[styles.photoRecovery, { color: theme.subtle }, theme.font.body]}
-              accessibilityLiveRegion="polite">
-              {t(parseIssue ? `food.parseIssue.${parseIssue}` : 'food.photoUnrecognized')}
-            </Text>
-            <PrimaryButton label={t('food.describePhoto')} onPress={() => {
-              setInputMode('text');
-              mealInput.current?.focus();
-            }} />
+            {photoRecovery !== 'cancelled' ? (
+              <Text style={[styles.photoRecovery, { color: theme.subtle }, theme.font.body]}
+                accessibilityLiveRegion="polite">
+                {t(parseIssue === 'offlineMedia' ? 'food.photoConnectionLost'
+                  : parseIssue ? `food.parseIssue.${parseIssue}` : 'food.photoUnrecognized')}
+              </Text>
+            ) : null}
+            {showPhotoRecovery && reviewPhoto ? (
+              <PrimaryButton label={t('food.retryPhoto')} onPress={() => void runPhotoParse(reviewPhoto, aiConsent)} />
+            ) : (
+              <PrimaryButton label={t('food.describePhoto')} onPress={describePhoto} />
+            )}
+            {showPhotoRecovery ? (
+              <Pressable accessibilityRole="button" style={styles.photoDescribe} onPress={describePhoto}>
+                <Text style={[theme.font.bodySemiBold, { color: theme.primary }]}>{t('food.describePhoto')}</Text>
+              </Pressable>
+            ) : null}
           </>
         ) : savedAck ? (
           <Text style={[styles.savedAck, { color: theme.accent }, theme.font.bodyMedium]}>
@@ -1914,7 +1978,8 @@ export default function FoodLogScreen() {
         next one parses stays undimmed. */}
     {parsing ? (
       <WaitOverlay
-        onCancel={voiceProcessing ? () => {
+        photo={parsingPhoto && photoPreviewUri ? { uri: photoPreviewUri, label: t('food.photoPreview') } : undefined}
+        onCancel={parsingPhoto ? cancelPhotoParse : voiceProcessing ? () => {
           voiceParseAttemptRef.current++;
           captureRevisionRef.current++;
           voiceAttemptRevisionRef.current = null;
@@ -1923,13 +1988,8 @@ export default function FoodLogScreen() {
           setParsing(false);
         } : undefined}
         cancelLabel={t('common.cancel')}
-        label={
-          voiceProcessing ? t('food.voiceProcessing') : source === 'photo'
-            ? t('food.photoProcessing')
-            : source === 'voice'
-              ? t('food.voiceProcessing')
-              : t('food.parsing')
-        }
+        label={t(parsingPhoto ? 'food.photoProcessing' : voiceProcessing || source === 'voice'
+          ? 'food.voiceProcessing' : 'food.parsing')}
       />
     ) : null}
     </View>
@@ -2018,6 +2078,8 @@ const styles = StyleSheet.create({
   disclaimer: { fontSize: 11, marginTop: 8, lineHeight: 16 },
   proteinNote: { fontSize: 12, marginTop: 4, marginBottom: 8, lineHeight: 17 },
   parseIssue: { fontSize: 13, textAlign: 'center', marginTop: 10, lineHeight: 18 },
+  photoPreview: { width: '100%', height: 190, borderRadius: 14 },
+  photoDescribe: { minHeight: 48, justifyContent: 'center', alignItems: 'center' },
   photoRecovery: { fontSize: 13, lineHeight: 18, marginBottom: 10, textAlign: 'center' },
   saveFooter: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
   savedAck: { fontSize: 13, marginTop: 4, marginBottom: 10, textAlign: 'center', lineHeight: 18 },

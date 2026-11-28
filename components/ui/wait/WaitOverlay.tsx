@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useReducedMotion } from '@/lib/theme/motion';
 import { useTheme } from '@/lib/theme/theme';
@@ -12,10 +12,11 @@ import { WaitScene } from './WaitScene';
 /// (absoluteFill у родителя), перехватывает касания: во время разбора все
 /// кнопки и так выключены, а тап по полупустому фону во время ожидания только
 /// путал бы.
-export function WaitOverlay({ label, onCancel, cancelLabel }: {
+export function WaitOverlay({ label, onCancel, cancelLabel, photo }: {
   label: string;
   onCancel?: () => void;
   cancelLabel?: string;
+  photo?: { uri: string; label: string };
 }) {
   const theme = useTheme();
   const reduced = useReducedMotion();
@@ -34,11 +35,20 @@ export function WaitOverlay({ label, onCancel, cancelLabel }: {
       style={[StyleSheet.absoluteFill, styles.scrim, { opacity }]}
       accessibilityViewIsModal
       accessibilityLiveRegion="polite"
-      accessibilityLabel={label}
+      accessibilityLabel={photo ? undefined : label}
     >
       <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.separator }]}>
         {/* WaitScene уже несёт сцену, спиннер и подпись. */}
-        <WaitScene label={label} />
+        {photo ? (
+          <>
+            <Image source={{ uri: photo.uri }} accessibilityLabel={photo.label}
+              resizeMode="contain" style={[styles.photo, { backgroundColor: theme.background }]} />
+            <View style={styles.progress}>
+              <ActivityIndicator color={theme.primary} />
+              <Text style={[styles.progressLabel, theme.font.bodyMedium, { color: theme.text }]}>{label}</Text>
+            </View>
+          </>
+        ) : <WaitScene label={label} />}
         {onCancel && cancelLabel ? (
           <Pressable onPress={onCancel} accessibilityRole="button" style={styles.cancel}>
             <Text style={[theme.font.bodySemiBold, { color: theme.primary }]}>{cancelLabel}</Text>
@@ -50,6 +60,9 @@ export function WaitOverlay({ label, onCancel, cancelLabel }: {
 }
 
 const styles = StyleSheet.create({
+  photo: { width: '100%', height: 176, borderRadius: 12, marginTop: 10 },
+  progress: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12 },
+  progressLabel: { flexShrink: 1 },
   cancel: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   // Один и тот же чёрный полупрозрачный скрим в обеих темах: на светлой он
   // затемняет, на тёмной — притапливает; карточка на theme.background
