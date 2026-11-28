@@ -24,19 +24,32 @@ export function RecentFoodList({
   onRepeat?: (entry: FoodEntry) => void;
   onDelete?: (entry: FoodEntry) => void;
   focusedEntryId?: number;
-  onFocusedEntryLayout?: (row: View) => void;
+  onFocusedEntryLayout?: (offset: number) => void;
   compact?: boolean;
 }) {
   const { t } = useTranslation();
   const theme = useTheme();
-  const focusedRow = useRef<View>(null);
+  // Layout coordinates remain available for cards below the viewport. Native
+  // measurements can fail on Android while those cards are still off-screen.
+  const offsets = useRef<{ section?: number; list?: number; row?: { id: number; y: number } }>({});
+  function reportFocusedEntry() {
+    const { section, list, row } = offsets.current;
+    if (section == null || list == null || !row || row.id !== focusedEntryId) return;
+    onFocusedEntryLayout?.(section + list + row.y);
+  }
   const { fontScale } = useWindowDimensions();
   const largeType = fontScale > 1.5;
   const dense = compact && !largeType;
   const ordered = entries == null ? null : [...entries].sort((a, b) => b.ts.getTime() - a.ts.getTime() || b.id - a.id);
 
   return (
-    <View style={[styles.section, dense && styles.sectionCompact]}>
+    <View
+      style={[styles.section, dense && styles.sectionCompact]}
+      onLayout={onFocusedEntryLayout ? ({ nativeEvent }) => {
+        offsets.current.section = nativeEvent.layout.y;
+        reportFocusedEntry();
+      } : undefined}
+    >
       <View style={[styles.heading, dense && styles.headingCompact]}>
         <Text style={[styles.title, theme.font.bodyMedium, { color: theme.text }]}>{t('home.food.recent')}</Text>
         {ordered != null ? <Text style={[styles.count, theme.font.body, { color: theme.subtle }]}>{t('home.food.entryCount', { count: ordered.length })}</Text> : null}
@@ -47,7 +60,10 @@ export function RecentFoodList({
           <Text style={[styles.emptyText, theme.font.body, { color: theme.subtle }]}>{t('food.emptyDay')}</Text>
         </View>
       ) : (
-        <View style={styles.list}>
+        <View style={styles.list} onLayout={onFocusedEntryLayout ? ({ nativeEvent }) => {
+          offsets.current.list = nativeEvent.layout.y;
+          reportFocusedEntry();
+        } : undefined}>
           {ordered.map((entry) => {
             const parsing = entry.parseStatus != null;
             const focused = entry.id === focusedEntryId;
@@ -58,9 +74,9 @@ export function RecentFoodList({
             return (
               <View
                 key={entry.id}
-                ref={focused ? focusedRow : undefined}
-                onLayout={focused && onFocusedEntryLayout ? () => {
-                  if (focusedRow.current) onFocusedEntryLayout(focusedRow.current);
+                onLayout={focused && onFocusedEntryLayout ? ({ nativeEvent }) => {
+                  offsets.current.row = { id: entry.id, y: nativeEvent.layout.y };
+                  reportFocusedEntry();
                 } : undefined}
                 style={[styles.card, { backgroundColor: focused ? theme.primarySoft : theme.surface }]}
               >
