@@ -1759,7 +1759,7 @@ export default function FoodLogScreen() {
         </View>
       ) : null}
 
-      {!showPhotoRecovery && reviewPhoto?.localThumbnailBase64 ? (
+      {!parsingPhoto && !showPhotoRecovery && reviewPhoto?.localThumbnailBase64 ? (
         <View style={{ gap: 8 }}>
           {photoPreview}
           <Text style={[styles.hint, { color: theme.subtle }, theme.font.body]}>{t('food.photoLocalNote')}</Text>
@@ -1969,13 +1969,8 @@ export default function FoodLogScreen() {
         ) : null}
       </View>
     ) : null}
-    {/* Any parse in flight (text / voice clip / photo) → the signal-room scene
-        in a centered card, everything else dimmed. One overlay instead of the
-        three inline spinners that drowned in the screen's text (owner,
-        2026-08-22). Deliberately outside the input-mode segment gate:
-        switching tabs mid-parse must not hide the progress. The multi-photo
-        LOOKAHEAD parse never sets `parsing`, so reviewing a shot while the
-        next one parses stays undimmed. */}
+    {/* The current photo is its own progress preview. Text and voice keep the
+        shared wait scene. Batch lookahead stays off-screen while reviewing. */}
     {parsing ? (
       <WaitOverlay
         photo={parsingPhoto && photoPreviewUri ? { uri: photoPreviewUri, label: t('food.photoPreview') } : undefined}
