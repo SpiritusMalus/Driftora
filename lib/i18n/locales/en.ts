@@ -1098,6 +1098,8 @@ export const en = {
     photoError: 'Couldn’t process that photo. Try another one, or type the meal instead.',
     // Visible for the ~10–25 s a photo parse takes: the greyed-out button was
     // the only signal before (voice had a spinner, photo didn't).
+    photoConnectionLost: 'Connection lost. Try again with this photo.',
+    retryPhoto: 'Retry photo',
     photoProcessing: 'Reading the photo…',
     bg: {
       parsing: 'Parsing…',
