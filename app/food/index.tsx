@@ -447,6 +447,12 @@ export default function FoodDayScreen() {
         <Text style={[styles.repeatAck, { color: theme.accent }, theme.font.bodyMedium]}>{repeatAck}</Text>
       ) : null}
 
+      {dayLoaded && entries?.length === 0 ? (
+        <Text style={[styles.emptyDay, { color: theme.subtle }, theme.font.body]}>
+          {t(isToday ? 'food.emptyDay' : 'history.emptyDay')}
+        </Text>
+      ) : null}
+
       {dayLoaded && (!isToday || goal == null) && totals != null ? (
         <FoodTodayWidget
           kcal={totals.kcal} targetKcal={0} hideCalories={hideCalories}
@@ -462,11 +468,7 @@ export default function FoodDayScreen() {
         <Text style={[styles.hint, { color: theme.subtle }, theme.font.body]}>{t('food.dbUnavailable')}</Text>
       ) : !dayLoaded || entries == null ? (
         <ActivityIndicator color={theme.primary} style={styles.loading} />
-      ) : entries.length === 0 ? (
-        <Text style={[styles.hint, { color: theme.subtle }, theme.font.body]}>
-          {t(isToday ? 'food.emptyDay' : 'history.emptyDay')}
-        </Text>
-      ) : (
+      ) : entries.length === 0 ? null : (
         <>
           <RecentFoodList
             entries={entries} photoUris={photoUris} hideCalories={hideCalories}
@@ -849,6 +851,7 @@ function Bar({
 
 const styles = StyleSheet.create({
   loading: { marginVertical: 24 },
+  emptyDay: { fontSize: 15, lineHeight: 22, marginTop: 8, marginBottom: 16, textAlign: 'center' },
   dayNav: { marginTop: 0, marginBottom: 14 },
   headerAdd: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   budgetDetails: { paddingBottom: 16 },
