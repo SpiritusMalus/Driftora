@@ -142,9 +142,17 @@ function FoodPhoto({ uri, source, large, compact }: { uri?: string; source: Food
 
 function EntryAction({ label, icon, onPress }: { label: string; icon: 'create-outline' | 'repeat-outline' | 'trash-outline'; onPress: () => void }) {
   const theme = useTheme();
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.action, { opacity: pressed ? 0.6 : 1 }]}>
-    <Ionicons name={icon} size={21} color={icon === 'trash-outline' ? theme.subtle : theme.primary} />
-  </Pressable>;
+  const destructive = icon === 'trash-outline';
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.action, !destructive && styles.primaryAction, { opacity: pressed ? 0.6 : 1 }]}
+    >
+      <Ionicons name={icon} size={21} color={destructive ? theme.subtle : theme.primary} />
+    </Pressable>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -180,7 +188,15 @@ const styles = StyleSheet.create({
   macroCompact: { fontSize: 11, lineHeight: 16 },
   review: { fontSize: 12, lineHeight: 18, marginTop: 4 },
   status: { alignSelf: 'flex-start', marginTop: 7 },
-  actions: { borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 8 },
-  action: { width: 46, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  actions: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 8,
+  },
+  action: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  primaryAction: { width: 56, minHeight: 56 },
   expanded: { paddingHorizontal: 14, paddingBottom: 10 },
 });

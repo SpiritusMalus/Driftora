@@ -94,12 +94,14 @@ export function FoodTodayWidget({
               <View style={[styles.macroMark, { backgroundColor: macro.color }]} />
               <Text style={[styles.nutrientName, theme.font.body, { color: theme.text }]}>{t(`macros.${macro.key}`)}</Text>
             </View>
-            <Text style={[styles.valueColumn, styles.macroValue, theme.font.bodyMedium, { color: theme.text }]}>
-              {formatInt(value)}<Text style={[styles.grams, theme.font.body, { color: theme.subtle }]}> {t('units.g')}</Text>
-            </Text>
-            <Text style={[styles.valueColumn, left < 0 && targetKnown ? styles.overValue : styles.macroValue, theme.font.body, { color: left < 0 && targetKnown ? theme.primary : theme.subtle }]}>
-              {!targetKnown ? '—' : left < 0 ? t('home.food.aboveGoal', { value: formatInt(-left), unit: t('units.g') }) : <>{formatInt(left)}<Text style={styles.grams}> {t('units.g')}</Text></>}
-            </Text>
+            <View style={[styles.macroAmounts, largeType && styles.macroAmountsLarge]}>
+              <Text style={[styles.valueColumn, styles.macroValue, theme.font.bodyMedium, { color: theme.text }]}>
+                {formatInt(value)}<Text style={[styles.grams, theme.font.body, { color: theme.subtle }]}> {t('units.g')}</Text>
+              </Text>
+              <Text style={[styles.valueColumn, left < 0 && targetKnown ? styles.overValue : styles.macroValue, theme.font.body, { color: left < 0 && targetKnown ? theme.primary : theme.subtle }]}>
+                {!targetKnown ? '—' : left < 0 ? t('home.food.aboveGoal', { value: formatInt(-left), unit: t('units.g') }) : <>{formatInt(left)}<Text style={styles.grams}> {t('units.g')}</Text></>}
+              </Text>
+            </View>
           </View>
         );
       })}
@@ -137,14 +139,16 @@ const styles = StyleSheet.create({
   macroHeaderLarge: { paddingLeft: 0 },
   macroName: { flex: 1.35, minWidth: 0 },
   macroNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 5 },
-  macroNameLarge: { flexBasis: '100%', flexGrow: 0, marginBottom: 7 },
+  macroNameLarge: { flex: 0 },
   nutrientName: { fontSize: 15, lineHeight: 23, flexShrink: 1 },
   macroMark: { width: 3, height: 18, borderRadius: 2 },
   columnLabel: { fontSize: 15, lineHeight: 22 },
   valueColumn: { flex: 1, minWidth: 0, textAlign: 'right' },
   macroRow: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 8, minHeight: 48 },
   macroRowCompact: { paddingVertical: 6, minHeight: 44 },
-  macroRowLarge: { flexWrap: 'wrap', paddingVertical: 12 },
+  macroRowLarge: { flexDirection: 'column', alignItems: 'stretch', paddingVertical: 12, gap: 7 },
+  macroAmounts: { flex: 2, minWidth: 0, flexDirection: 'row', alignItems: 'center' },
+  macroAmountsLarge: { flex: 0 },
   macroValue: { fontSize: 24, lineHeight: 32, fontVariant: ['tabular-nums'] },
   grams: { fontSize: 13, lineHeight: 20 },
   overValue: { fontSize: 13, lineHeight: 20 },
