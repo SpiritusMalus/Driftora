@@ -1,6 +1,6 @@
 # Terms of Use — Driftora
 
-**Effective date:** August 13, 2026.
+**Effective date:** December 6, 2026.
 **Operator (“we”):** Individual entrepreneur Evgeny Yuryevich Tikhonenko, OGRNIP 326508100294665, INN 504414138460 (“Driftora”).
 **Contact:** support@family-pie.ru
 
