@@ -63,7 +63,7 @@ it('switches formats, speech and legal readers with the explicit UI language', a
     expect(text).not.toMatch(/[А-Яа-яЁё]/);
     expect(text).toContain('326508100294665');
     expect(text).toContain('504414138460');
-    expect(text).toContain('August 13, 2026');
+    expect(text).toContain('December 6, 2026');
     expect(text).toContain('support@family-pie.ru');
   }
 });
