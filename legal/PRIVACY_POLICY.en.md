@@ -32,7 +32,11 @@ Your diary, mood, weight and food records are stored on your device in an encryp
 
 ## Data transfer for food recognition
 
-If you enable AI food recognition, the meal’s text, photo or voice recording is sent through our server to OpenRouter (OpenRouter, Inc., servers in the USA), which identifies foods using AI. This is a cross-border transfer. Calories and macronutrients are calculated from the built-in database, rather than by the neural network. Your diary, mood, weight and other records are not sent. Recognition is off by default, enabled manually and can be revoked in Settings. Photos are resized and location tags removed before sending. The voice recording goes to the same model and is not sent to the phone’s system speech recognizer.
+If you enable AI food recognition, the meal’s text, photo or voice recording is sent through our server to OpenRouter (OpenRouter, Inc., servers in the USA). We use OpenRouter to identify foods, read nutrition labels in photos, and estimate calories and macronutrients when needed. To generate an estimate, OpenRouter may receive the name of an identified food or the search term you enter when AI food recognition is enabled. This is a cross-border transfer.
+
+The app calculates calories and macronutrients using food composition databases or values read from a nutrition label in a photo of the packaging. It may also use approximate values marked “≈ AI estimate”.
+
+Your diary, mood, weight and other records are not sent. Recognition is off by default, enabled manually and can be revoked in Settings. Photos are resized and location tags removed before sending. The voice recording goes to the same model and is not sent to the phone’s system speech recognizer.
 
 An **installation identifier** accompanies the request: a random value the app creates on first launch. It is unrelated to your identity, phone or account, and is used only to count remaining free recognitions and associate a paid subscription with an installation. Our server stores it with the recognition counter; the request contents are not stored alongside it. Reinstalling creates a new identifier and counter.
 
@@ -48,7 +52,7 @@ Health and mental-state data (thought diary, mood, weight) is processed in **rea
 
 - To display your records, goals and trends on your device.
 - To send local reminders (you can disable them in your phone’s settings).
-- If you enable AI recognition, to identify foods from text or photos; the numbers still come from the built-in database.
+- If you enable AI food recognition, to identify foods from text, photos, or voice recordings and determine their nutritional values.
 
 ## Legal grounds (Federal Law No. 152-FZ)
 

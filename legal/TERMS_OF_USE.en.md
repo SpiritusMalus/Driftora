@@ -20,11 +20,15 @@ You agree not to attempt to: (a) break into, modify or bypass the App’s mechan
 
 ## 4. AI food recognition — no accuracy guarantee
 
-If enabled, AI recognition identifies foods through an external model via OpenRouter (OpenRouter, Inc., USA). Calories and macronutrients come from the built-in database. Results may be inaccurate or incomplete. This is an auxiliary estimate, not medical or dietary advice; verify important values. AI recognition is off by default, enabled manually and revocable in Settings. Data transfers are described in the Privacy Policy.
+If enabled, AI recognition identifies foods through an external model via OpenRouter (OpenRouter, Inc., USA).
+
+The app calculates calories and macronutrients using food composition databases or values read from a nutrition label in a photo of the packaging. It may also use approximate values marked “≈ AI estimate”.
+
+Results may be inaccurate or incomplete. This is an auxiliary estimate, not medical or dietary advice; verify important values. AI recognition is off by default, enabled manually and revocable in Settings. Data transfers are described in the Privacy Policy.
 
 ## 5. Your data and content
 
-Your records belong to you and are stored on your device. The operator cannot access them. When you enable AI recognition, you instruct us to process the meal text, photo or voice recording you send solely to identify foods, as described in the Privacy Policy. Do not upload anything you do not want to send outside the device, such as faces, documents, bystanders or other people’s speech.
+Your records belong to you and are stored on your device. The operator cannot access them. When you enable AI recognition, you instruct us to process the meal text, photo or voice recording you send solely to identify foods and determine their nutritional values, as described in the Privacy Policy. Do not upload anything you do not want to send outside the device, such as faces, documents, bystanders or other people’s speech.
 
 ## 6. Subscription and payment
 
