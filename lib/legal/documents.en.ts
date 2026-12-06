@@ -2,7 +2,7 @@
 // Dates, operator details, consent requirements and subscription terms are unchanged.
 export const PRIVACY_POLICY_EN = `# Privacy Policy — Driftora
 
-**Effective date:** August 13, 2026.
+**Effective date:** December 6, 2026.
 **Operator (“we”):** Individual entrepreneur Evgeny Yuryevich Tikhonenko, OGRNIP 326508100294665, INN 504414138460 (“Driftora”).
 **Contact:** support@family-pie.ru
 
@@ -34,7 +34,11 @@ Your diary, mood, weight and food records are stored on your device in an encryp
 
 ## Data transfer for food recognition
 
-If you enable AI food recognition, the meal’s text, photo or voice recording is sent through our server to OpenRouter (OpenRouter, Inc., servers in the USA), which identifies foods using AI. This is a cross-border transfer. Calories and macronutrients are calculated from the built-in database, rather than by the neural network. Your diary, mood, weight and other records are not sent. Recognition is off by default, enabled manually and can be revoked in Settings. Photos are resized and location tags removed before sending. The voice recording goes to the same model and is not sent to the phone’s system speech recognizer.
+If you enable AI food recognition, the meal’s text, photo or voice recording is sent through our server to OpenRouter (OpenRouter, Inc., servers in the USA). We use OpenRouter to identify foods, read nutrition labels in photos, and estimate calories and macronutrients when needed. To generate an estimate, OpenRouter may receive the name of an identified food or the search term you enter when AI food recognition is enabled. This is a cross-border transfer.
+
+The app calculates calories and macronutrients using food composition databases or values read from a nutrition label in a photo of the packaging. It may also use approximate values marked “≈ AI estimate”.
+
+Your diary, mood, weight and other records are not sent. Recognition is off by default, enabled manually and can be revoked in Settings. Photos are resized and location tags removed before sending. The voice recording goes to the same model and is not sent to the phone’s system speech recognizer.
 
 An **installation identifier** accompanies the request: a random value the app creates on first launch. It is unrelated to your identity, phone or account, and is used only to count remaining free recognitions and associate a paid subscription with an installation. Our server stores it with the recognition counter; the request contents are not stored alongside it. Reinstalling creates a new identifier and counter.
 
@@ -50,7 +54,7 @@ Health and mental-state data (thought diary, mood, weight) is processed in **rea
 
 - To display your records, goals and trends on your device.
 - To send local reminders (you can disable them in your phone’s settings).
-- If you enable AI recognition, to identify foods from text or photos; the numbers still come from the built-in database.
+- If you enable AI food recognition, to identify foods from text, photos, or voice recordings and determine their nutritional values.
 
 ## Legal grounds (Federal Law No. 152-FZ)
 
@@ -93,7 +97,7 @@ Individual entrepreneur Evgeny Yuryevich Tikhonenko, OGRNIP 326508100294665, INN
 
 export const TERMS_OF_USE_EN = `# Terms of Use — Driftora
 
-**Effective date:** August 13, 2026.
+**Effective date:** December 6, 2026.
 **Operator (“we”):** Individual entrepreneur Evgeny Yuryevich Tikhonenko, OGRNIP 326508100294665, INN 504414138460 (“Driftora”).
 **Contact:** support@family-pie.ru
 
@@ -113,11 +117,15 @@ You agree not to attempt to: (a) break into, modify or bypass the App’s mechan
 
 ## 4. AI food recognition — no accuracy guarantee
 
-If enabled, AI recognition identifies foods through an external model via OpenRouter (OpenRouter, Inc., USA). Calories and macronutrients come from the built-in database. Results may be inaccurate or incomplete. This is an auxiliary estimate, not medical or dietary advice; verify important values. AI recognition is off by default, enabled manually and revocable in Settings. Data transfers are described in the Privacy Policy.
+If enabled, AI recognition identifies foods through an external model via OpenRouter (OpenRouter, Inc., USA).
+
+The app calculates calories and macronutrients using food composition databases or values read from a nutrition label in a photo of the packaging. It may also use approximate values marked “≈ AI estimate”.
+
+Results may be inaccurate or incomplete. This is an auxiliary estimate, not medical or dietary advice; verify important values. AI recognition is off by default, enabled manually and revocable in Settings. Data transfers are described in the Privacy Policy.
 
 ## 5. Your data and content
 
-Your records belong to you and are stored on your device. The operator cannot access them. When you enable AI recognition, you instruct us to process the meal text, photo or voice recording you send solely to identify foods, as described in the Privacy Policy. Do not upload anything you do not want to send outside the device, such as faces, documents, bystanders or other people’s speech.
+Your records belong to you and are stored on your device. The operator cannot access them. When you enable AI recognition, you instruct us to process the meal text, photo or voice recording you send solely to identify foods and determine their nutritional values, as described in the Privacy Policy. Do not upload anything you do not want to send outside the device, such as faces, documents, bystanders or other people’s speech.
 
 ## 6. Subscription and payment
 
